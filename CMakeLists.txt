@@ -27,6 +27,7 @@ target_link_libraries(
         ${PROJECT_NAME}
         wsock32
         ws2_32
+        bcrypt # mbedtls entropy (BCryptGenRandom) when linked statically
         ixwebsocket::ixwebsocket
 )
 

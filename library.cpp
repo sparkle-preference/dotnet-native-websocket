@@ -1,8 +1,12 @@
 #include <macros.h>
+#include <atomic>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <queue>
 #include <string>
+#include <thread>
 
 #include <ixwebsocket/IXHttpClient.h>
 #include <ixwebsocket/IXNetSystem.h>
@@ -192,4 +196,120 @@ C_DLLEXPORT const char* get_last_http_error(int* length) {
     }
     *length = static_cast<int>(last_http_error_out.length());
     return last_http_error_out.c_str();
+}
+
+// Asynchronous requests, for callers that want a response body rather than a
+// file and cannot block. Each one runs on its own thread and is addressed by
+// an opaque handle until released; the worker holds a shared reference, so
+// releasing a request still in flight is safe.
+static const int HTTP_PENDING = -1;
+static const int HTTP_NO_SUCH_HANDLE = -1000;
+
+struct HttpCall {
+    std::atomic<int> status;
+    std::string body;
+    std::string error;
+
+    HttpCall() : status(HTTP_PENDING) {}
+};
+
+std::mutex http_calls_mutex;
+std::map<int, std::shared_ptr<HttpCall> > http_calls;
+int http_next_handle = 1;
+
+static std::shared_ptr<HttpCall> find_call(const int handle) {
+    std::lock_guard<std::mutex> lock(http_calls_mutex);
+    const std::map<int, std::shared_ptr<HttpCall> >::iterator found = http_calls.find(handle);
+    return found == http_calls.end() ? std::shared_ptr<HttpCall>() : found->second;
+}
+
+// Returns a handle, or 0 if the request could not be started. Pass "POST" with
+// a body and content type, or anything else for a GET.
+C_DLLEXPORT int http_begin(const char* method, const char* url, const char* ca_path,
+                           const char* body, const char* content_type) {
+    if (url == nullptr) {
+        return 0;
+    }
+
+    const std::string verb = method == nullptr ? "GET" : method;
+    const std::string target = url;
+    const std::string ca = ca_path == nullptr ? "" : ca_path;
+    const std::string payload = body == nullptr ? "" : body;
+    const std::string type = content_type == nullptr ? "" : content_type;
+
+    std::shared_ptr<HttpCall> call(new HttpCall());
+    int handle;
+    {
+        std::lock_guard<std::mutex> lock(http_calls_mutex);
+        handle = http_next_handle++;
+        http_calls[handle] = call;
+    }
+
+    std::thread([call, verb, target, ca, payload, type]() {
+        ix::HttpClient client;
+        if (!ca.empty()) {
+            ix::SocketTLSOptions tls_options;
+            tls_options.caFile = ca;
+            client.setTLSOptions(tls_options);
+        }
+
+        ix::HttpRequestArgsPtr args = client.createRequest();
+        args->connectTimeout = 15;
+        args->transferTimeout = 60;
+        args->followRedirects = true;
+        args->maxRedirects = 5;
+        if (!type.empty()) {
+            args->extraHeaders["Content-Type"] = type;
+        }
+
+        const ix::HttpResponsePtr response = verb == "POST"
+            ? client.post(target, payload, args)
+            : client.get(target, args);
+
+        if (response->errorCode != ix::HttpErrorCode::Ok) {
+            call->error = response->errorMsg;
+            call->status.store(-static_cast<int>(response->errorCode) - 1);
+            return;
+        }
+
+        call->body = response->body;
+        call->error.clear();
+        // written last: the reader treats a settled status as "body is ready"
+        call->status.store(response->statusCode);
+    }).detach();
+
+    return handle;
+}
+
+C_DLLEXPORT int http_status(const int handle) {
+    const std::shared_ptr<HttpCall> call = find_call(handle);
+    return call ? call->status.load() : HTTP_NO_SUCH_HANDLE;
+}
+
+// Valid until http_release; copy it out before then.
+C_DLLEXPORT const char* http_response(const int handle, int* length) {
+    const std::shared_ptr<HttpCall> call = find_call(handle);
+    if (!call) {
+        *length = 0;
+        return nullptr;
+    }
+
+    *length = static_cast<int>(call->body.length());
+    return call->body.c_str();
+}
+
+C_DLLEXPORT const char* http_response_error(const int handle, int* length) {
+    const std::shared_ptr<HttpCall> call = find_call(handle);
+    if (!call) {
+        *length = 0;
+        return nullptr;
+    }
+
+    *length = static_cast<int>(call->error.length());
+    return call->error.c_str();
+}
+
+C_DLLEXPORT void http_release(const int handle) {
+    std::lock_guard<std::mutex> lock(http_calls_mutex);
+    http_calls.erase(handle);
 }

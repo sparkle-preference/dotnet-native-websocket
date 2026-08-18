@@ -1,8 +1,10 @@
 #include <macros.h>
+#include <fstream>
 #include <mutex>
 #include <queue>
 #include <string>
 
+#include <ixwebsocket/IXHttpClient.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <ixwebsocket/IXWebSocket.h>
 
@@ -123,4 +125,71 @@ C_DLLEXPORT void pop_pending_message() {
     if (!message_queue.empty()) {
         message_queue.pop();
     }
+}
+
+// HTTP state is kept apart from the websocket's so a download cannot overwrite
+// the diagnostics of a live socket, and vice versa.
+std::mutex http_mutex;
+std::string last_http_error;
+std::string last_http_error_out;
+
+static int fail_http(const std::string& message, const int code) {
+    std::lock_guard<std::mutex> lock(http_mutex);
+    last_http_error = message;
+    return code;
+}
+
+// Blocking GET written straight to a file: the assembly this fetches is
+// several megabytes, so the body never crosses the interop boundary. Callers
+// run it on their own thread. Returns the HTTP status code, or a negative
+// value if the transfer never got that far.
+C_DLLEXPORT int http_download(const char* url, const char* ca_path, const char* out_path) {
+    if (url == nullptr || out_path == nullptr) {
+        return fail_http("null url or output path", -1);
+    }
+
+    ix::HttpClient client;
+    if (ca_path != nullptr && *ca_path != '\0') {
+        // mbedtls does not read the OS certificate store, same as the socket
+        ix::SocketTLSOptions tls_options;
+        tls_options.caFile = ca_path;
+        client.setTLSOptions(tls_options);
+    }
+
+    ix::HttpRequestArgsPtr args = client.createRequest();
+    args->connectTimeout = 15;
+    args->transferTimeout = 300;
+    args->followRedirects = true;
+    args->maxRedirects = 5;
+
+    const ix::HttpResponsePtr response = client.get(url, args);
+    if (response->errorCode != ix::HttpErrorCode::Ok) {
+        return fail_http(response->errorMsg, -static_cast<int>(response->errorCode) - 1);
+    }
+
+    if (response->statusCode < 200 || response->statusCode >= 300) {
+        return fail_http("http status " + std::to_string(response->statusCode), response->statusCode);
+    }
+
+    std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        return fail_http(std::string("could not open ") + out_path, -1000);
+    }
+
+    out.write(response->body.data(), static_cast<std::streamsize>(response->body.size()));
+    out.close();
+    if (!out) {
+        return fail_http(std::string("could not write ") + out_path, -1001);
+    }
+
+    return response->statusCode;
+}
+
+C_DLLEXPORT const char* get_last_http_error(int* length) {
+    {
+        std::lock_guard<std::mutex> lock(http_mutex);
+        last_http_error_out = last_http_error;
+    }
+    *length = static_cast<int>(last_http_error_out.length());
+    return last_http_error_out.c_str();
 }

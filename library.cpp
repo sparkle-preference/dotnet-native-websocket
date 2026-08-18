@@ -131,8 +131,7 @@ C_DLLEXPORT void pop_pending_message() {
     }
 }
 
-// HTTP state is kept apart from the websocket's so a download cannot overwrite
-// the diagnostics of a live socket, and vice versa.
+// kept apart from the websocket's state so neither clobbers the other's errors
 std::mutex http_mutex;
 std::string last_http_error;
 std::string last_http_error_out;
@@ -143,10 +142,8 @@ static int fail_http(const std::string& message, const int code) {
     return code;
 }
 
-// Blocking GET written straight to a file: the assembly this fetches is
-// several megabytes, so the body never crosses the interop boundary. Callers
-// run it on their own thread. Returns the HTTP status code, or a negative
-// value if the transfer never got that far.
+// Blocking GET straight to a file, so a multi-megabyte body never crosses the
+// interop boundary. Returns the HTTP status, or negative if it never got there.
 C_DLLEXPORT int http_download(const char* url, const char* ca_path, const char* out_path) {
     if (url == nullptr || out_path == nullptr) {
         return fail_http("null url or output path", -1);
@@ -198,10 +195,9 @@ C_DLLEXPORT const char* get_last_http_error(int* length) {
     return last_http_error_out.c_str();
 }
 
-// Asynchronous requests, for callers that want a response body rather than a
-// file and cannot block. Each one runs on its own thread and is addressed by
-// an opaque handle until released; the worker holds a shared reference, so
-// releasing a request still in flight is safe.
+// Asynchronous requests, for callers wanting a response body rather than a
+// file. Each runs on its own thread behind a handle; the worker holds a shared
+// reference, so releasing one still in flight is safe.
 static const int HTTP_PENDING = -1;
 static const int HTTP_NO_SUCH_HANDLE = -1000;
 

@@ -35,6 +35,11 @@ target_link_libraries(
         LibDataChannel::LibDataChannel
 )
 
+# A second peer for testing the data channel without a second machine. Links the built sidecar,
+# so it exercises the same exports the game binds rather than a copy of them.
+add_executable(ghostmock ghostmock.cpp)
+target_link_libraries(ghostmock NativeWebSocket)
+
 target_include_directories(
         NativeWebSocket
         PUBLIC

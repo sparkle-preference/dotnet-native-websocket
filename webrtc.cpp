@@ -327,7 +327,9 @@ C_DLLEXPORT const char* rtc_local_type(const int handle, int* length) {
     return peer->type_out.c_str();
 }
 
-// Feeding an answerer the offer is also what makes it produce its answer.
+// Feeding an answerer the offer is also what makes it produce its answer -- libdatachannel does
+// that itself and leaves signalling back at stable, so asking for the answer afterwards fails
+// with "unexpected local description type answer in signaling state stable".
 C_DLLEXPORT int rtc_set_remote(const int handle, const char* type, const char* sdp) {
     const std::shared_ptr<Peer> peer = find(handle);
     if (!peer || sdp == nullptr) {
@@ -338,14 +340,6 @@ C_DLLEXPORT int rtc_set_remote(const int handle, const char* type, const char* s
     if (result < 0) {
         fail("rtcSetRemoteDescription failed");
         return result;
-    }
-
-    if (!peer->offerer) {
-        const int answered = rtcSetLocalDescription(peer->pc, "answer");
-        if (answered < 0) {
-            fail("rtcSetLocalDescription failed");
-            return answered;
-        }
     }
 
     return 0;

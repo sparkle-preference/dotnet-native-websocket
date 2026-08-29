@@ -19,16 +19,20 @@ add_library(
         NativeWebSocket
         SHARED
         library.cpp
+        webrtc.cpp
 )
 
 find_package(ixwebsocket CONFIG REQUIRED)
 find_path(IXWEBSOCKET_INCLUDE_DIR ixwebsocket/IXWebSocket.h)
+find_package(LibDataChannel CONFIG REQUIRED)
 target_link_libraries(
         ${PROJECT_NAME}
         wsock32
         ws2_32
         bcrypt # mbedtls entropy (BCryptGenRandom) when linked statically
+        iphlpapi # libjuice enumerates local interfaces for ICE candidates
         ixwebsocket::ixwebsocket
+        LibDataChannel::LibDataChannel
 )
 
 target_include_directories(

@@ -202,6 +202,14 @@ void bind_channel(const std::shared_ptr<Peer>& peer, const int dc) {
     rtcSetClosedCallback(dc, on_closed);
     rtcSetErrorCallback(dc, on_error);
     rtcSetMessageCallback(dc, on_message);
+
+    // An answerer is handed its channel by the data-channel callback, and that channel may
+    // already be open -- in which case the open callback just registered never fires and the
+    // peer sits there believing it is still connecting. Whether it does is a race, which is
+    // why a localhost test can pass and two real machines hang.
+    if (rtcIsOpen(dc)) {
+        peer->open.store(true);
+    }
 }
 
 }  // namespace

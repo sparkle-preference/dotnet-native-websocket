@@ -1,0 +1,31 @@
+DTLS-SRTP is media transport, and the mbedtls path reaches for it even when the library
+is built with media disabled. mbedtls only defines MBEDTLS_TLS_SRTP_* when
+MBEDTLS_SSL_DTLS_SRTP is enabled, which it is not by default, so a data-channel-only
+build fails to compile. Guard both places on RTC_ENABLE_MEDIA, as the rest of the file
+already does.
+
+--- a/src/impl/dtlstransport.cpp
++++ b/src/impl/dtlstransport.cpp
+@@ -372,10 +372,12 @@
+ 
+ #elif USE_MBEDTLS
+ 
++#if RTC_ENABLE_MEDIA
+ const mbedtls_ssl_srtp_profile srtpSupportedProtectionProfiles[] = {
+     MBEDTLS_TLS_SRTP_AES128_CM_HMAC_SHA1_80,
+     MBEDTLS_TLS_SRTP_UNSET,
+ };
++#endif
+ 
+ DtlsTransport::DtlsTransport(shared_ptr<IceTransport> lower, certificate_ptr certificate,
+                              optional<size_t> mtu,
+@@ -413,7 +415,9 @@
+ 		mbedtls::check(mbedtls_ssl_conf_own_cert(&mConf, crt.get(), pk.get()));
+ 
+ 		mbedtls_ssl_conf_dtls_cookies(&mConf, NULL, NULL, NULL);
++#if RTC_ENABLE_MEDIA
+ 		mbedtls_ssl_conf_dtls_srtp_protection_profiles(&mConf, srtpSupportedProtectionProfiles);
++#endif
+ 
+ 		mbedtls::check(mbedtls_ssl_setup(&mSsl, &mConf));
+ 

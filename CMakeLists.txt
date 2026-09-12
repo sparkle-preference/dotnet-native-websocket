@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(NativeWebSocket)
+project(NativeWebSocket VERSION 1.1.0 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 23)
 # set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -m32")
@@ -15,11 +15,32 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BUILD_DIRECTORY}/bin)
 
 message(STATUS "Windows Target version: ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
 
+# Every build stamps the dll (VERSIONINFO, ProductVersion "1.1.0+<git>") and writes the same
+# string to .sidecar_ver beside it; the client re-extracts the dll only when the two differ.
+add_custom_command(
+        OUTPUT ${CMAKE_BUILD_DIRECTORY}/version.rc ${CMAKE_BUILD_DIRECTORY}/always-stamp
+        COMMAND ${CMAKE_COMMAND}
+                -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                -DVERSION=${PROJECT_VERSION}
+                -DOUT_DIR=${CMAKE_BUILD_DIRECTORY}
+                -P ${PROJECT_SOURCE_DIR}/cmake/stamp.cmake
+        COMMENT "stamping the sidecar version"
+)
+set_source_files_properties(${CMAKE_BUILD_DIRECTORY}/always-stamp PROPERTIES SYMBOLIC TRUE)
+
 add_library(
         NativeWebSocket
         SHARED
         library.cpp
         webrtc.cpp
+        ${CMAKE_BUILD_DIRECTORY}/version.rc
+)
+
+add_custom_command(
+        TARGET NativeWebSocket POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_BUILD_DIRECTORY}/sidecar_ver
+                $<TARGET_FILE_DIR:NativeWebSocket>/.sidecar_ver
 )
 
 find_package(ixwebsocket CONFIG REQUIRED)

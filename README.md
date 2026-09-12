@@ -1,3 +1,15 @@
 # Native WebSocket Wrapper for C#
 
 This is a C# wrapper around a basic native WebSocket library. The primary use is for connecting to TLS 1.1+ services in cases where you are limited to older versions of .NET which do not support newer TLS versions (such as mods for older Unity games).
+
+## Building
+
+x86 static, from the repo root, with vcpkg's own cmake (the manifest pulls the dependencies):
+
+    cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x86-windows-static -DVCPKG_OVERLAY_PORTS=<repo>/vcpkg-overlays
+    cmake --build build --config Release
+
+Two pieces are load-bearing: `vcpkg-overlays/ixwebsocket` patches ixwebsocket to stop freeing mbedtls's
+process-wide PSA core on every socket close, and `vcpkg.json` builds mbedtls with its `pthreads` feature
+so that core is locked. Without either, any two TLS sockets on two threads can crash the host.
+`prior_notes/tools/sidecar/stress.py` is the test.

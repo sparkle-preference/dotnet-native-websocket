@@ -11,6 +11,7 @@
 #include <ixwebsocket/IXHttpClient.h>
 #include <ixwebsocket/IXNetSystem.h>
 #include <ixwebsocket/IXWebSocket.h>
+#include <psa/crypto.h>
 
 ix::WebSocket websocket;
 
@@ -28,7 +29,12 @@ int open_count = 0;
 int error_count = 0;
 int close_count = 0;
 
-C_DLLEXPORT void initialize_network() { ix::initNetSystem(); }
+// The PSA core is per process and its first init is not thread-safe: it happens here, before
+// any socket exists, and every later psa_crypto_init from a socket thread returns early.
+C_DLLEXPORT void initialize_network() {
+    ix::initNetSystem();
+    psa_crypto_init();
+}
 
 C_DLLEXPORT void finalize_network() { ix::uninitNetSystem(); }
 

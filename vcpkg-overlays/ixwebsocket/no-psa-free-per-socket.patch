@@ -1,0 +1,26 @@
+--- a/ixwebsocket/IXSocketMbedTLS.cpp
++++ b/ixwebsocket/IXSocketMbedTLS.cpp
+@@ -107,6 +107,11 @@
+ 
+     bool SocketMbedTLS::init(const std::string& host, bool isClient, std::string& errMsg)
+     {
++#if MBEDTLS_VERSION_MAJOR < 4
++        // The constructor already ran initMBedTLS: with MBEDTLS_THREADING_C a second entropy
++        // init would leak the first context's mutex.
++        mbedtls_entropy_free(&_entropy);
++#endif
+         initMBedTLS();
+         std::lock_guard<std::mutex> lock(_mutex);
+ 
+@@ -328,9 +333,8 @@
+         mbedtls_x509_crt_free(&_cacert);
+         mbedtls_x509_crt_free(&_cert);
+         mbedtls_pk_free(&_pkey);
+-#if MBEDTLS_VERSION_MAJOR >= 4 || (MBEDTLS_VERSION_MAJOR == 3 && MBEDTLS_VERSION_MINOR >= 6)
+-        mbedtls_psa_crypto_free();
+-#endif
++        // The PSA core is process-wide, not per socket: freeing it here wipes the keys and
++        // RNG of every other socket mid-handshake. It lives until the process exits.
+ 
+         Socket::close();
+     }

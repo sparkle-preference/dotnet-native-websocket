@@ -1,4 +1,5 @@
 #include <macros.h>
+#include <wide.h>
 #include <atomic>
 #include <fstream>
 #include <map>
@@ -40,11 +41,19 @@ C_DLLEXPORT void finalize_network() { ix::uninitNetSystem(); }
 
 C_DLLEXPORT void set_url(const char* url) { websocket.setUrl(url); }
 
+C_DLLEXPORT void set_url_w(const char16_t* url) { websocket.setUrl(utf8(url)); }
+
 // mbedtls does not use the OS certificate store; point this at a PEM CA
 // bundle before start() so wss:// peers can be verified.
 C_DLLEXPORT void set_ca_file(const char* path) {
     ix::SocketTLSOptions tls_options;
     tls_options.caFile = path;
+    websocket.setTLSOptions(tls_options);
+}
+
+C_DLLEXPORT void set_ca_file_w(const char16_t* path) {
+    ix::SocketTLSOptions tls_options;
+    tls_options.caFile = ca_file_option(path);
     websocket.setTLSOptions(tls_options);
 }
 
@@ -81,6 +90,8 @@ C_DLLEXPORT void start() {
 }
 
 C_DLLEXPORT void send_text(const char* data) { websocket.sendText(data); }
+
+C_DLLEXPORT void send_text_w(const char16_t* data) { websocket.sendText(utf8(data)); }
 
 C_DLLEXPORT void send_binary(const char* data, const int length) {
     websocket.sendBinary(std::string(data, length));
@@ -148,18 +159,14 @@ static int fail_http(const std::string& message, const int code) {
     return code;
 }
 
-// Blocking GET straight to a file, so a multi-megabyte body never crosses the
-// interop boundary. Returns the HTTP status, or negative if it never got there.
-C_DLLEXPORT int http_download(const char* url, const char* ca_path, const char* out_path) {
-    if (url == nullptr || out_path == nullptr) {
-        return fail_http("null url or output path", -1);
-    }
-
+// ca is a SocketTLSOptions::caFile value, or empty for ixwebsocket's default.
+static int download(const std::string& url, const std::string& ca,
+                    const std::filesystem::path& out_path, const std::string& out_name) {
     ix::HttpClient client;
-    if (ca_path != nullptr && *ca_path != '\0') {
+    if (!ca.empty()) {
         // mbedtls does not read the OS certificate store, same as the socket
         ix::SocketTLSOptions tls_options;
-        tls_options.caFile = ca_path;
+        tls_options.caFile = ca;
         client.setTLSOptions(tls_options);
     }
 
@@ -180,16 +187,35 @@ C_DLLEXPORT int http_download(const char* url, const char* ca_path, const char* 
 
     std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
     if (!out) {
-        return fail_http(std::string("could not open ") + out_path, -1000);
+        return fail_http("could not open " + out_name, -1000);
     }
 
     out.write(response->body.data(), static_cast<std::streamsize>(response->body.size()));
     out.close();
     if (!out) {
-        return fail_http(std::string("could not write ") + out_path, -1001);
+        return fail_http("could not write " + out_name, -1001);
     }
 
     return response->statusCode;
+}
+
+// Blocking GET straight to a file, so a multi-megabyte body never crosses the
+// interop boundary. Returns the HTTP status, or negative if it never got there.
+C_DLLEXPORT int http_download(const char* url, const char* ca_path, const char* out_path) {
+    if (url == nullptr || out_path == nullptr) {
+        return fail_http("null url or output path", -1);
+    }
+
+    return download(url, ca_path == nullptr ? "" : ca_path, out_path, out_path);
+}
+
+C_DLLEXPORT int http_download_w(const char16_t* url, const char16_t* ca_path, const char16_t* out_path) {
+    if (url == nullptr || out_path == nullptr) {
+        return fail_http("null url or output path", -1);
+    }
+
+    const std::string ca = ca_path == nullptr || *ca_path == 0 ? "" : ca_file_option(ca_path);
+    return download(utf8(url), ca, wide_path(out_path), utf8(out_path));
 }
 
 C_DLLEXPORT const char* get_last_http_error(int* length) {
@@ -225,20 +251,9 @@ static std::shared_ptr<HttpCall> find_call(const int handle) {
     return found == http_calls.end() ? std::shared_ptr<HttpCall>() : found->second;
 }
 
-// Returns a handle, or 0 if the request could not be started. Pass "POST" with
-// a body and content type, or anything else for a GET.
-C_DLLEXPORT int http_begin(const char* method, const char* url, const char* ca_path,
-                           const char* body, const char* content_type) {
-    if (url == nullptr) {
-        return 0;
-    }
-
-    const std::string verb = method == nullptr ? "GET" : method;
-    const std::string target = url;
-    const std::string ca = ca_path == nullptr ? "" : ca_path;
-    const std::string payload = body == nullptr ? "" : body;
-    const std::string type = content_type == nullptr ? "" : content_type;
-
+// ca is a SocketTLSOptions::caFile value, or empty for ixwebsocket's default.
+static int begin(const std::string& verb, const std::string& target, const std::string& ca,
+                 const std::string& payload, const std::string& type) {
     std::shared_ptr<HttpCall> call(new HttpCall());
     int handle;
     {
@@ -281,6 +296,28 @@ C_DLLEXPORT int http_begin(const char* method, const char* url, const char* ca_p
     }).detach();
 
     return handle;
+}
+
+// Returns a handle, or 0 if the request could not be started. Pass "POST" with
+// a body and content type, or anything else for a GET.
+C_DLLEXPORT int http_begin(const char* method, const char* url, const char* ca_path,
+                           const char* body, const char* content_type) {
+    if (url == nullptr) {
+        return 0;
+    }
+
+    return begin(method == nullptr ? "GET" : method, url, ca_path == nullptr ? "" : ca_path,
+                 body == nullptr ? "" : body, content_type == nullptr ? "" : content_type);
+}
+
+C_DLLEXPORT int http_begin_w(const char16_t* method, const char16_t* url, const char16_t* ca_path,
+                             const char16_t* body, const char16_t* content_type) {
+    if (url == nullptr) {
+        return 0;
+    }
+
+    const std::string ca = ca_path == nullptr || *ca_path == 0 ? "" : ca_file_option(ca_path);
+    return begin(method == nullptr ? "GET" : utf8(method), utf8(url), ca, utf8(body), utf8(content_type));
 }
 
 C_DLLEXPORT int http_status(const int handle) {

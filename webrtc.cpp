@@ -1,4 +1,5 @@
 #include <macros.h>
+#include <wide.h>
 #include <atomic>
 #include <cstring>
 #include <map>
@@ -293,6 +294,10 @@ C_DLLEXPORT int rtc_create(const int offerer, const char* ice_servers) {
     return handle;
 }
 
+C_DLLEXPORT int rtc_create_w(const int offerer, const char16_t* ice_servers) {
+    return rtc_create(offerer, ice_servers == nullptr ? nullptr : utf8(ice_servers).c_str());
+}
+
 // 1 once gathering has finished and rtc_local_description is the complete offer or answer.
 C_DLLEXPORT int rtc_local_ready(const int handle) {
     const std::shared_ptr<Peer> peer = find(handle);
@@ -351,6 +356,14 @@ C_DLLEXPORT int rtc_set_remote(const int handle, const char* type, const char* s
     }
 
     return 0;
+}
+
+C_DLLEXPORT int rtc_set_remote_w(const int handle, const char16_t* type, const char16_t* sdp) {
+    if (sdp == nullptr) {
+        return -1;
+    }
+
+    return rtc_set_remote(handle, type == nullptr ? nullptr : utf8(type).c_str(), utf8(sdp).c_str());
 }
 
 // libdatachannel's rtcState: 0 new, 1 connecting, 2 connected, 3 disconnected, 4 failed,

@@ -6,8 +6,15 @@ This is a C# wrapper around a basic native WebSocket library. The primary use is
 
 x86 static, from the repo root, with vcpkg's own cmake (the manifest pulls the dependencies):
 
-    cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x86-windows-static -DVCPKG_OVERLAY_PORTS=<repo>/vcpkg-overlays
+    cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x86-windows-static -DVCPKG_OVERLAY_PORTS=<repo>/vcpkg-overlays -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
     cmake --build build --config Release
+
+The static triplet's libraries use the static CRT, so the dll must too (the last flag), or the link fails
+with LNK2038 RuntimeLibrary mismatches.
+
+Every export taking a string has a `*_w` twin taking UTF-16 (C#'s `LPWStr`): text is sent as UTF-8 and
+paths (the CA bundle, a download's target) reach the file system without passing through the ANSI code
+page. The narrow exports are unchanged.
 
 Two pieces are load-bearing: `vcpkg-overlays/ixwebsocket` patches ixwebsocket to stop freeing mbedtls's
 process-wide PSA core on every socket close, and `vcpkg.json` builds mbedtls with its `pthreads` feature

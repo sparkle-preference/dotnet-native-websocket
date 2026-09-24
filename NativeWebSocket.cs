@@ -16,13 +16,13 @@ public static class NativeWebSocket
     [DllImport("NativeWebSocket.dll", EntryPoint = "finalize_network", CallingConvention = CallingConvention.Cdecl)]
     public static extern void FinalizeNetwork();
 
-    [DllImport("NativeWebSocket.dll", EntryPoint = "set_url", CallingConvention = CallingConvention.Cdecl)]
-    public static extern void SetUrl([MarshalAs(UnmanagedType.LPStr)] string path);
+    [DllImport("NativeWebSocket.dll", EntryPoint = "set_url_w", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void SetUrl([MarshalAs(UnmanagedType.LPWStr)] string path);
 
     /// mbedtls does not use the OS certificate store; point this at a PEM CA
     /// bundle before Start() so wss:// peers can be verified.
-    [DllImport("NativeWebSocket.dll", EntryPoint = "set_ca_file", CallingConvention = CallingConvention.Cdecl)]
-    public static extern void SetCaFile([MarshalAs(UnmanagedType.LPStr)] string path);
+    [DllImport("NativeWebSocket.dll", EntryPoint = "set_ca_file_w", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void SetCaFile([MarshalAs(UnmanagedType.LPWStr)] string path);
 
     [DllImport("NativeWebSocket.dll", EntryPoint = "set_ping_interval", CallingConvention = CallingConvention.Cdecl)]
     public static extern void SetPingInterval(int seconds);
@@ -33,8 +33,8 @@ public static class NativeWebSocket
     [DllImport("NativeWebSocket.dll", EntryPoint = "start", CallingConvention = CallingConvention.Cdecl)]
     public static extern void Start();
 
-    [DllImport("NativeWebSocket.dll", EntryPoint = "send_text", CallingConvention = CallingConvention.Cdecl)]
-    public static extern void SendText([MarshalAs(UnmanagedType.LPStr)] string data);
+    [DllImport("NativeWebSocket.dll", EntryPoint = "send_text_w", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void SendText([MarshalAs(UnmanagedType.LPWStr)] string data);
 
     [DllImport("NativeWebSocket.dll", EntryPoint = "send_binary", CallingConvention = CallingConvention.Cdecl)]
     private static extern void SendBinaryRaw(byte[] data, int length);

@@ -54,6 +54,14 @@ jobs:
           $stamp = (Get-Content build\bin\Release\.sidecar_ver -Raw).Trim()
           "dll $v, .sidecar_ver $stamp"
           if ($v -ne $stamp) { throw 'the dll and .sidecar_ver disagree' }
+          # exports.txt is the ABI the randomizer's NativeWebSocket.cs binds
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x86\dumpbin.exe' | Select-Object -First 1
+          $have = & $dumpbin /exports build\bin\Release\NativeWebSocket.dll | ForEach-Object {
+              if ($_ -match '^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]{8}\s+(\S+)') { $Matches[1] } }
+          $diff = Compare-Object (Get-Content exports.txt) $have
+          if ($diff) { $diff | Format-Table | Out-String; throw 'exports differ from exports.txt' }
+          "exports match exports.txt ($($have.Count))"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

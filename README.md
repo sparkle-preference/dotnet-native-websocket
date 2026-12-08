@@ -28,7 +28,8 @@ so that core is locked. Without either, any two TLS sockets on two threads can c
 Every build stamps the dll's version resource with `<project version>+<git describe>` and writes the
 same string to `.sidecar_ver` next to it (`cmake/stamp.cmake`, run on each build). Ship the two files
 together: the client compares the extracted dll's stamp with the embedded `.sidecar_ver` and rewrites
-the dll only when they differ. Bump the version in `CMakeLists.txt` when the exports change.
+the dll only when they differ. Bump the version in `CMakeLists.txt` when the exports change, and update
+`exports.txt`, which CI checks the built dll against.
 
 ## Code signing policy
 

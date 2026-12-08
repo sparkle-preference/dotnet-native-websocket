@@ -1,0 +1,65 @@
+name: build
+
+on:
+  push:
+    branches: [main, randomizer-hardening]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      # the manifest's builtin-baseline; local builds use a vcpkg checkout at this commit too
+      VCPKG_COMMIT: 6d9d7df564a1ccdaa994e4ad39ccd4a32360867b
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the version stamp runs git describe
+
+      - name: vcpkg
+        shell: pwsh
+        run: |
+          git clone --quiet https://github.com/microsoft/vcpkg "$env:RUNNER_TEMP\vcpkg"
+          git -C "$env:RUNNER_TEMP\vcpkg" checkout --quiet $env:VCPKG_COMMIT
+          & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'vcpkg-overlays/**') }}
+
+      - name: configure
+        shell: cmd
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
+          -DCMAKE_TOOLCHAIN_FILE=%RUNNER_TEMP%\vcpkg\scripts\buildsystems\vcpkg.cmake
+          -DVCPKG_TARGET_TRIPLET=x86-windows-static
+          -DVCPKG_OVERLAY_PORTS=%GITHUB_WORKSPACE%\vcpkg-overlays
+          -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: build
+        run: cmake --build build --config Release --target NativeWebSocket
+
+      - name: check
+        shell: pwsh
+        run: |
+          $v = (Get-Item build\bin\Release\NativeWebSocket.dll).VersionInfo.ProductVersion
+          $stamp = (Get-Content build\bin\Release\.sidecar_ver -Raw).Trim()
+          "dll $v, .sidecar_ver $stamp"
+          if ($v -ne $stamp) { throw 'the dll and .sidecar_ver disagree' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NativeWebSocket
+          path: |
+            build/bin/Release/NativeWebSocket.dll
+            build/bin/Release/.sidecar_ver
+          include-hidden-files: true
+          if-no-files-found: error
